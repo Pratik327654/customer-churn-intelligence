@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import joblib
+from retention import get_retention_actions
 from monitoring import (
     generate_prediction_report,
     save_prediction,
@@ -117,86 +118,75 @@ if submitted:
 
     processed_customer = preprocessor.transform(customer)
     probability = model.predict_proba(processed_customer)[0, 1]
-    # Check numeric feature deviation from reference values
-numeric_input = pd.DataFrame({
-    "tenure": [tenure],
-    "MonthlyCharges": [monthly_charges],
-    "TotalCharges": [total_charges]
-})
 
-drift_report = detect_numeric_drift(
-    REFERENCE_STATS,
-    numeric_input,
-    ["tenure", "MonthlyCharges", "TotalCharges"],
-    threshold=0.20
-)
+    st.subheader("Prediction Results")
+    st.metric("Churn Probability", f"{probability:.2%}")
 
-save_prediction(probability, threshold=threshold)
-report = generate_prediction_report([probability], threshold=threshold)
+    if probability >= threshold:
+            st.error("High Risk")
+    else:
+            st.success("Low Risk")
 
-st.subheader("Numeric Feature Drift Report")
+    actions = get_retention_actions(contract, tenure, tech_support, online_security)
+    st.subheader("Recommended Retention Actions")
+    for action in actions:
+            st.write(f"- {action}")
 
-st.dataframe(drift_report, use_container_width=True)
+    numeric_input = pd.DataFrame({
+        "tenure": [tenure],
+        "MonthlyCharges": [monthly_charges],
+        "TotalCharges": [total_charges]
+    })
 
-drift_count = int(drift_report["drift_detected"].sum())
+    drift_report = detect_numeric_drift(
+        REFERENCE_STATS,
+        numeric_input,
+        ["tenure", "MonthlyCharges", "TotalCharges"],
+        threshold=0.20
+    )
 
-if drift_count > 0:
-    st.warning(f"Deviation detected in {drift_count} numeric feature(s).")
-else:
-    st.success("No significant deviation detected in numeric features.")
+    save_prediction(probability, threshold=threshold)
+    report = generate_prediction_report([probability], threshold=threshold)
+
+    st.subheader("Numeric Feature Deviation Report")
+
+    st.dataframe(drift_report, width="stretch")
+
+    drift_count = int(drift_report["drift_detected"].sum())
+
+    if drift_count > 0:
+        st.warning(f"Deviation detected in {drift_count} numeric feature(s).")
+    else:
+        st.success("No numeric feature exceeded the deviation threshold.")
     
-st.subheader("Prediction Monitoring")
+    st.subheader("Current Prediction Summary")
 
-col1, col2 = st.columns(2)
+    col1, col2 = st.columns(2)
 
-col1.metric(
-    "Total Customers Monitored",
-    report["total_customers"]
-)
+    col1.metric(
+        "Total Customers Monitored",
+        report["total_customers"]
+    )
 
-col2.metric(
-    "High Risk Customers",
-    report["high_risk_customers"]
-)
+    col2.metric(
+        "High Risk Customers",
+        report["high_risk_customers"]
+    )
 
-col3, col4 = st.columns(2)
+    col3, col4 = st.columns(2)
 
-col3.metric(
-    "Low Risk Customers",
-    report["low_risk_customers"]
-)
+    col3.metric(
+        "Low Risk Customers",
+        report["low_risk_customers"]
+    )
 
-col4.metric(
-    "Average Churn Probability",
-    f'{report["average_churn_probability"]:.2%}'
-)
+    col4.metric(
+        "Average Churn Probability",
+        f'{report["average_churn_probability"]:.2%}'
+    )
 
-st.caption(f'Report generated at (UTC): {report["generated_at_utc"]}')
+    st.caption(f'Report generated at (UTC): {report["generated_at_utc"]}')
 
-st.subheader("Prediction Results")
-st.metric("Churn Probability", f"{probability:.2%}")
-
-if probability >= threshold:
-        st.error("High Risk")
-else:
-        st.success("Low Risk")
-
-actions = []
-
-if contract == "Month-to-month":
-        actions.append("Offer a suitable long-term contract incentive")
-if tenure <= 12:
-        actions.append("Provide early-customer onboarding support")
-if tech_support == "No":
-        actions.append("Offer a technical support review")
-if online_security == "No":
-        actions.append("Explain available online security options")
-if not actions:
-        actions.append("Offer a routine satisfaction check-in")
-
-st.subheader("Recommended Retention Actions")
-for action in actions:
-        st.write(f"- {action}")
 
 st.divider()
 st.subheader("Prediction History")
@@ -219,5 +209,5 @@ else:
     col3.metric("High Risk Predictions", high_risk)
     col4.metric("Low Risk Predictions", low_risk)
 
-    st.dataframe(history, use_container_width=True)
+    st.dataframe(history, width="stretch")
 
